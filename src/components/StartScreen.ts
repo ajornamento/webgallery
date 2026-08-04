@@ -9,6 +9,11 @@ import { clearRecentDirectoryHandle, loadRecentDirectoryHandle } from '../source
 import { DriveAuthError, GDriveSource } from '../sources/gdrive/GDriveSource'
 import { DriveAccessError, PublicGDriveSource } from '../sources/gdrive/PublicGDriveSource'
 import { signInWithGoogle } from '../sources/gdrive/googleAuth'
+import {
+  clearRecentPublicFolderId,
+  loadRecentPublicFolderId,
+  saveRecentPublicFolderId,
+} from '../sources/gdrive/recentPublicLink'
 import { parseGoogleDriveFolderId } from '../lib/googleDriveLink'
 
 export interface SourceReadyDetail {
@@ -26,6 +31,7 @@ export class StartScreen extends EventTarget {
   private readonly publicLinkForm: HTMLFormElement
   private readonly publicLinkInput: HTMLInputElement
   private recentButton: HTMLButtonElement | null = null
+  private recentPublicLinkButton: HTMLButtonElement | null = null
 
   constructor() {
     super()
@@ -112,6 +118,7 @@ export class StartScreen extends EventTarget {
     this.element.append(title, this.openButton, gdriveWrap, publicWrap, this.messageEl)
 
     void this.checkRecentFolder()
+    this.checkRecentPublicLink()
   }
 
   private async handleGoogleSignIn(): Promise<void> {
@@ -173,7 +180,8 @@ export class StartScreen extends EventTarget {
     }
 
     try {
-      await this.finishWithSource(new PublicGDriveSource(folderId))
+      const opened = await this.finishWithSource(new PublicGDriveSource(folderId))
+      if (opened) saveRecentPublicFolderId(folderId)
     } catch (error) {
       if (error instanceof DriveAccessError) {
         this.messageEl.textContent = error.message
@@ -182,6 +190,39 @@ export class StartScreen extends EventTarget {
       console.error('공개 폴더를 여는 중 오류가 발생했습니다.', error)
       this.messageEl.textContent =
         error instanceof Error ? `공개 폴더를 여는 중 오류가 발생했습니다: ${error.message}` : '공개 폴더를 여는 중 오류가 발생했습니다.'
+    }
+  }
+
+  private checkRecentPublicLink(): void {
+    const folderId = loadRecentPublicFolderId()
+    if (!folderId) return
+
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'rounded bg-neutral-800 px-3 py-1 text-sm hover:bg-neutral-700'
+    button.textContent = '최근 링크 다시 열기'
+    button.addEventListener('click', () => {
+      void this.handleOpenRecentPublicLink(folderId)
+    })
+    this.recentPublicLinkButton = button
+    this.publicLinkForm.after(button)
+  }
+
+  private async handleOpenRecentPublicLink(folderId: string): Promise<void> {
+    this.messageEl.textContent = ''
+
+    try {
+      await this.finishWithSource(new PublicGDriveSource(folderId))
+    } catch (error) {
+      if (error instanceof DriveAccessError) {
+        this.messageEl.textContent = error.message
+      } else {
+        console.error('최근 링크를 여는 중 오류가 발생했습니다.', error)
+        this.messageEl.textContent = '최근 링크를 여는 중 오류가 발생했습니다.'
+      }
+      this.recentPublicLinkButton?.remove()
+      this.recentPublicLinkButton = null
+      clearRecentPublicFolderId()
     }
   }
 
@@ -247,13 +288,14 @@ export class StartScreen extends EventTarget {
     await this.finishWithSource(source)
   }
 
-  private async finishWithSource(source: ImageSource): Promise<void> {
+  private async finishWithSource(source: ImageSource): Promise<boolean> {
     const items = await source.list()
     if (items.length === 0) {
       this.messageEl.textContent = '폴더에 이미지가 없습니다.'
-      return
+      return false
     }
 
     this.dispatchEvent(new CustomEvent<SourceReadyDetail>('source-ready', { detail: { source, items } }))
+    return true
   }
 }

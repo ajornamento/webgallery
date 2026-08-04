@@ -24,6 +24,17 @@ vi.mock('../sources/local/directoryHandleStore', () => ({ loadRecentDirectoryHan
 const { signInWithGoogle } = vi.hoisted(() => ({ signInWithGoogle: vi.fn() }))
 vi.mock('../sources/gdrive/googleAuth', () => ({ signInWithGoogle }))
 
+const { loadRecentPublicFolderId, saveRecentPublicFolderId, clearRecentPublicFolderId } = vi.hoisted(() => ({
+  loadRecentPublicFolderId: vi.fn<() => string | null>(() => null),
+  saveRecentPublicFolderId: vi.fn(),
+  clearRecentPublicFolderId: vi.fn(),
+}))
+vi.mock('../sources/gdrive/recentPublicLink', () => ({
+  loadRecentPublicFolderId,
+  saveRecentPublicFolderId,
+  clearRecentPublicFolderId,
+}))
+
 const { GDriveSourceMock, gdriveList, gdriveConstructedIds } = vi.hoisted(() => {
   const gdriveList = vi.fn<() => Promise<ImageItem[]>>(() => Promise.resolve([]))
   const gdriveConstructedIds: string[] = []
@@ -78,6 +89,7 @@ afterEach(() => {
   vi.resetAllMocks()
   isFileSystemAccessSupported.mockReturnValue(false)
   loadRecentDirectoryHandle.mockResolvedValue(null)
+  loadRecentPublicFolderId.mockReturnValue(null)
   gdriveList.mockResolvedValue([])
   publicList.mockResolvedValue([])
   gdriveConstructedIds.length = 0
@@ -334,6 +346,7 @@ describe('StartScreen (공개 링크로 열기)', () => {
     expect(publicConstructedIds).toEqual(['public-folder'])
     const detail = (handler.mock.calls[0]?.[0] as CustomEvent<SourceReadyDetail>).detail
     expect(detail.items).toEqual(items)
+    expect(saveRecentPublicFolderId).toHaveBeenCalledWith('public-folder')
   })
 
   it('입력이 비어있으면 안내 문구를 보여준다', async () => {
@@ -375,5 +388,49 @@ describe('StartScreen (공개 링크로 열기)', () => {
     await vi.waitFor(() =>
       expect(screen.element.textContent).toContain('VITE_GOOGLE_API_KEY가 설정되지 않았습니다'),
     )
+  })
+})
+
+describe('StartScreen (공개 링크 최근 사용)', () => {
+  it('저장된 링크가 없으면 "최근 링크" 버튼이 없다', () => {
+    loadRecentPublicFolderId.mockReturnValue(null)
+    const screen = new StartScreen()
+
+    expect(loadRecentPublicFolderId).toHaveBeenCalled()
+    expect(buttons(screen).some((b) => b.textContent === '최근 링크 다시 열기')).toBe(false)
+  })
+
+  it('저장된 링크가 있으면 "최근 링크" 버튼을 보여준다', () => {
+    loadRecentPublicFolderId.mockReturnValue('recent-folder-id')
+    const screen = new StartScreen()
+
+    expect(() => findButton(screen, '최근 링크 다시 열기')).not.toThrow()
+  })
+
+  it('최근 링크 버튼 클릭이 성공하면 저장된 폴더 ID로 source-ready를 dispatch한다', async () => {
+    loadRecentPublicFolderId.mockReturnValue('recent-folder-id')
+    const items: ImageItem[] = [{ id: 'p1', name: 'public.jpg' }]
+    publicList.mockResolvedValue(items)
+
+    const screen = new StartScreen()
+    const handler = vi.fn()
+    screen.addEventListener('source-ready', handler)
+
+    findButton(screen, '최근 링크 다시 열기').click()
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    expect(publicConstructedIds).toEqual(['recent-folder-id'])
+  })
+
+  it('최근 링크 열기가 실패하면 안내 문구를 보여주고 버튼을 없애며 저장된 값을 지운다', async () => {
+    loadRecentPublicFolderId.mockReturnValue('recent-folder-id')
+    publicList.mockRejectedValue(new DriveAccessError('더 이상 공개되지 않음'))
+
+    const screen = new StartScreen()
+    findButton(screen, '최근 링크 다시 열기').click()
+
+    await vi.waitFor(() => expect(screen.element.textContent).toContain('더 이상 공개되지 않음'))
+    expect(clearRecentPublicFolderId).toHaveBeenCalled()
+    expect(buttons(screen).some((b) => b.textContent === '최근 링크 다시 열기')).toBe(false)
   })
 })
