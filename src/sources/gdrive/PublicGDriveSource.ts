@@ -1,3 +1,4 @@
+import type { ImageItem } from '../ImageSource'
 import { DriveSourceBase } from './DriveSourceBase'
 import { getDriveApiKey } from './driveApiKey'
 
@@ -23,5 +24,12 @@ export class PublicGDriveSource extends DriveSourceBase {
     }
 
     return res
+  }
+
+  // Drive API의 alt=media는 반복 요청(슬라이드쇼 루프) 시 구글의 자동화된 요청 탐지에 걸려 403으로 막히는 걸 확인했다.
+  // 공개 임베드용 미리보기 CDN URL은 이 탐지를 타지 않고 브라우저 캐시도 재사용되므로 이걸 직접 img src로 쓴다.
+  // (반환값은 blob이 아닌 http URL이라 상속받은 revoke()는 자연히 아무 효과가 없다.)
+  async getUrl(item: ImageItem): Promise<string> {
+    return `https://lh3.googleusercontent.com/d/${encodeURIComponent(item.id)}=s0`
   }
 }

@@ -74,30 +74,15 @@ describe('PublicGDriveSource.list', () => {
   })
 })
 
-describe('PublicGDriveSource.getUrl / revoke', () => {
-  it('Authorization 헤더 없이 요청해 objectURL을 만든다', async () => {
-    const blob = new Blob(['x'])
-    const fetchMock = vi.fn().mockResolvedValue(new Response(blob, { status: 200 }))
+describe('PublicGDriveSource.getUrl', () => {
+  it('fetch 없이 googleusercontent 미리보기 URL을 반환한다', async () => {
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const createObjectURL = vi.fn().mockReturnValue('blob:mock-url')
-    URL.createObjectURL = createObjectURL
 
     const source = new PublicGDriveSource('folder-123')
     const url = await source.getUrl({ id: 'file-1', name: 'a.jpg' })
 
-    expect(url).toBe('blob:mock-url')
-    const [calledUrl, options] = fetchMock.mock.calls[0] as [string, RequestInit | undefined]
-    expect(calledUrl).toBe('https://www.googleapis.com/drive/v3/files/file-1?alt=media&key=test-api-key')
-    expect(options).toBeUndefined()
-  })
-
-  it('revoke는 URL.revokeObjectURL을 호출한다', () => {
-    const revokeObjectURL = vi.fn()
-    URL.revokeObjectURL = revokeObjectURL
-    const source = new PublicGDriveSource('folder-123')
-
-    source.revoke('blob:mock-url')
-
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url')
+    expect(url).toBe('https://lh3.googleusercontent.com/d/file-1=s0')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
